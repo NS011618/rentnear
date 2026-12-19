@@ -87,3 +87,8 @@ Firebase Hosting config is in `firebase.json`; its public directory is `dist`, w
 ## GitHub Pages (optional)
 
 The repository includes a GitHub Actions Vite build for `https://ns011618.github.io/rentnear/`. In GitHub repository **Settings → Pages → Build and deployment → Source**, select **GitHub Actions**. Do not use “Deploy from a branch” with the repository root: `index.html` is a Vite entry and must be compiled before the browser can load the React app. Firebase Hosting remains configured separately for the Firebase production domain.
+
+
+## Authorized external rental feeds
+
+RentNear supports live Firebase owner listings and an optional scheduled JSON feed from a data partner that has authorized use and redistribution. See [docs/authorized-rental-feeds.md](docs/authorized-rental-feeds.md) for the feed schema, GitHub Actions secrets, 30-minute sync, and database-rules deployment. No third-party rental portal is pre-connected; do not scrape or republish portal inventory without permission.

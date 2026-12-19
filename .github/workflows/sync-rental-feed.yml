@@ -1,0 +1,29 @@
+name: Sync authorized Hyderabad rental feed
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/30 * * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install Firebase Admin SDK
+        run: npm install --no-save --no-package-lock firebase-admin
+      - name: Import current partner listings
+        env:
+          RENTAL_FEED_URL: ${{ secrets.RENTAL_FEED_URL }}
+          RENTAL_FEED_BEARER_TOKEN: ${{ secrets.RENTAL_FEED_BEARER_TOKEN }}
+          FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: node scripts/sync-external-feed.mjs

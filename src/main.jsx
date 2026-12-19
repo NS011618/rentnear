@@ -50,6 +50,7 @@ function App() {
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [listings, setListings] = useState([]);
+  const [externalListings, setExternalListings] = useState([]);
   const [myListings, setMyListings] = useState([]);
   const [loadingListings, setLoadingListings] = useState(true);
   const [firebaseError, setFirebaseError] = useState("");
@@ -86,9 +87,9 @@ function App() {
   useEffect(() => {
     setLoadingListings(true);
     setFirebaseError("");
-    return onValue(dbRef(db, "publicListings"), (snapshot) => {
+    const stopOwnerFeed = onValue(dbRef(db, "publicListings"), (snapshot) => {
       const records = snapshot.val() || {};
-      const next = Object.entries(records).map(([id, data]) => ({ id, ...data }));
+      const next = Object.entries(records).map(([id, data]) => ({ id, ...data, isExternal: false }));
       next.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
       setListings(next.filter((listing) => listing.status === "active"));
       setLoadingListings(false);
@@ -97,6 +98,15 @@ function App() {
       setLoadingListings(false);
       setFirebaseError(friendlyError(error));
     });
+    const stopExternalFeed = onValue(dbRef(db, "externalListings"), (snapshot) => {
+      const records = snapshot.val() || {};
+      const next = Object.entries(records).map(([id, data]) => ({ id, ...data, isExternal: true }));
+      setExternalListings(next.filter((listing) => listing.status === "active"));
+    }, (error) => {
+      console.warn("External feed is not available. Deploy the updated database rules.", error);
+      setExternalListings([]);
+    });
+    return () => { stopOwnerFeed(); stopExternalFeed(); };
   }, []);
 
   useEffect(() => {
@@ -121,7 +131,7 @@ function App() {
     window.setTimeout(() => setNotice(""), 4200);
   }
 
-  const filteredListings = useMemo(() => listings.filter((listing) => {
+  const filteredListings = useMemo(() => [...listings, ...externalListings].filter((listing) => {
     const haystack = [
       listing.title, listing.area, listing.city, listing.pincode, listing.address,
       listing.type, listing.config, listing.description, ...(listing.amenities || [])
@@ -131,7 +141,7 @@ function App() {
       && Number(listing.rent) <= maxRent
       && (furnishing === "Any" || listing.furnishing === furnishing)
       && (!verifiedOnly || listing.verified === true);
-  }), [listings, queryText, type, maxRent, furnishing, verifiedOnly]);
+  }), [listings, externalListings, queryText, type, maxRent, furnishing, verifiedOnly]);
 
   function toggleSaved(id) {
     setSaved((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
@@ -382,7 +392,7 @@ function App() {
 
         <section className="listings-section" id="homes">
           <div className="section-heading">
-            <div><div className="eyebrow">{showMine ? "OWNER DASHBOARD" : "YOUR NEXT ADDRESS"}</div><h2>{showMine ? <>Manage your <em>properties.</em></> : <>Homes worth <em>coming home to.</em></>}</h2><p>{showMine ? "Pause, reactivate, mark as rented or remove your listings." : "Live listings from Firebase. Search by location, rent and home type."}</p></div>
+            <div><div className="eyebrow">{showMine ? "OWNER DASHBOARD" : "YOUR NEXT ADDRESS"}</div><h2>{showMine ? <>Manage your <em>properties.</em></> : <>Homes worth <em>coming home to.</em></>}</h2><p>{showMine ? "Pause, reactivate, mark as rented or remove your listings." : "Live owner listings plus authorized partner feeds. Search by location, rent and home type."}</p></div>
             <div className="view-switch">
               <button className={view === "grid" ? "active" : ""} onClick={() => setView("grid")} aria-label="Grid view"><LayoutGrid size={17} /></button>
               <button className={view === "map" ? "active" : ""} onClick={() => { setView("map"); }} aria-label="Map view"><MapIcon size={17} /></button>
@@ -414,10 +424,10 @@ function App() {
                   {showMine && <span className={`listing-status status-${listing.status}`}>{listing.status || "active"}</span>}
                 </div>
                 <div className="property-info">
-                  <div className="property-topline"><span className="property-config">{listing.config}</span>{listing.verified && <span className="verified-badge"><ShieldCheck size={13} /> Verified</span>}</div>
+                  <div className="property-topline"><span className="property-config">{listing.config}</span>{listing.isExternal && <span className="property-config">From {listing.sourceName || "Partner"}</span>}{listing.verified && <span className="verified-badge"><ShieldCheck size={13} /> Verified</span>}</div>
                   <h3>{listing.title}</h3><p className="property-location"><MapPin size={14} /> {[listing.area, listing.city].filter(Boolean).join(", ")}</p>
                   <div className="property-specs"><span><BedDouble size={15} /> {listing.config}</span><span><Wind size={15} /> {listing.furnishing}</span></div>
-                  <div className="property-footer"><div><b>{money(listing.rent)}<small>/mo</small></b><span className="zero-deposit">₹0 security deposit</span></div><button className="card-arrow" onClick={() => setSelectedListing(listing)} aria-label="View property"><Eye size={18} /></button></div>
+                  <div className="property-footer"><div><b>{money(listing.rent)}<small>/mo</small></b><span className="zero-deposit">{listing.zeroDepositAccepted === true || listing.depositAmount === 0 ? "₹0 security deposit confirmed" : "Deposit not confirmed"}</span></div><button className="card-arrow" onClick={() => setSelectedListing(listing)} aria-label="View property"><Eye size={18} /></button></div>
                   {showMine && <div className="owner-card-actions">
                     {listing.status !== "active" && <button onClick={() => changeStatus(listing, "active")}><PlayCircle size={15} /> Activate</button>}
                     {listing.status === "active" && <button onClick={() => changeStatus(listing, "paused")}><PauseCircle size={15} /> Pause</button>}
@@ -504,11 +514,11 @@ function App() {
         <section className="owner-modal detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-title">
           <div className="modal-head"><div><div className="eyebrow">PROPERTY DETAILS</div><h2 id="detail-title">{selectedListing.title}</h2><p><MapPin size={13} className="inline-icon" /> {[selectedListing.area, selectedListing.city, selectedListing.pincode].filter(Boolean).join(", ")}</p></div><button className="modal-close" onClick={() => setSelectedListing(null)} aria-label="Close"><X /></button></div>
           <div className="detail-photos">{(selectedListing.images || []).map((url, index) => <img key={url} src={url} alt={`Property photo ${index + 1}`} />)}</div>
-          <div className="detail-pricing"><div><b>{money(selectedListing.rent)} / month</b><span>₹0 security deposit</span></div><span className="property-config">{selectedListing.config}</span></div>
+          <div className="detail-pricing"><div><b>{money(selectedListing.rent)} / month</b><span>{selectedListing.zeroDepositAccepted === true || selectedListing.depositAmount === 0 ? "₹0 security deposit confirmed" : "Security deposit: confirm with source"}</span></div><span className="property-config">{selectedListing.config}</span></div>
           <p className="detail-location">{[selectedListing.address, selectedListing.area, selectedListing.city, selectedListing.pincode].filter(Boolean).join(", ")}</p>
           <p className="detail-description">{selectedListing.description || "The owner has not added a description yet."}</p>
           {!!selectedListing.amenities?.length && <div className="detail-amenities">{selectedListing.amenities.map((item) => <span key={item}>{item}</span>)}</div>}
-          <div className="owner-contact"><div><b>{selectedListing.ownerName || "Property owner"}</b><small>Listing contact</small></div><a className="button button-green" href={`tel:${String(selectedListing.ownerPhone || "").replace(/[^0-9+]/g, "")}`}><Phone size={16} /> Call owner</a></div>
+          {selectedListing.isExternal ? <div className="owner-contact"><div><b>{selectedListing.sourceName || "External partner"}</b><small>Contact and availability are managed by the original listing source.</small></div><a className="button button-green" href={selectedListing.sourceUrl} target="_blank" rel="noopener noreferrer"><ArrowUpRight size={16} /> View original</a></div> : <div className="owner-contact"><div><b>{selectedListing.ownerName || "Property owner"}</b><small>Listing contact</small></div><a className="button button-green" href={`tel:${String(selectedListing.ownerPhone || "").replace(/[^0-9+]/g, "")}`}><Phone size={16} /> Call owner</a></div>}
           <small className="form-disclaimer">RentNear does not collect rent or deposits. Verify the property and terms before making any payment. Contact details are published with the owner's consent.</small>
         </section>
       </div>}
